@@ -43,7 +43,7 @@ Credit: $49.50 x (15/30) = $24.75  (not $99 x 15/30)
 
 ### With Extra Seats
 
-Seats have their own proration calculated separately using the same time-based formula.
+Extra-seat charges already paid are **not credited** on an upgrade. Only the old plan's effective base price is credited. Seats above the new plan's included amount are billed for the full new period in advance.
 
 ```
 Plan: $29/mo, 5 included seats, $25/extra
@@ -51,8 +51,8 @@ Customer has 8 seats (3 extra = $75/mo in seat charges)
 Change date: day 15 (15 days remaining of 30)
 
 Plan credit: $29 x (15/30) = $14.50
-Seats credit: $75 x (15/30) = $37.50
-Total credit: $52.00
+Seats credit: $0 (extra-seat charges are not credited)
+Total credit: $14.50
 ```
 
 ### Complete Example: Credits + Seats + Boolean
@@ -75,9 +75,10 @@ Upgrade to Pro $99/mo:
 
 Calculation:
   Plan credit: (15/30) x $29 = $14.50  (time-based, not credit-based)
-  Seats credit: (15/30) x $75 = $37.50
+  Seats credit: $0 (extra-seat charges are not credited)
   New plan charge: $99
-  Net charge: $99 - $14.50 - $37.50 = $47.00
+  New extra seats: $0 (8 seats <= 10 included)
+  Net charge: $99 - $14.50 = $84.50
 
 After upgrade:
   planCredits = 200 (reset to new plan)

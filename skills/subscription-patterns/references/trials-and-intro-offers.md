@@ -1,10 +1,10 @@
 # Trials and Introductory Placement
 
-A trial and an introductory discount are phases of the same independent Offer model. A `free_trial` phase delays the first charge; a discount phase changes the plan-base amount for one or more billing cycles. Introductory placement determines automatic eligible-customer selection.
+Trials and discounts are separate. A trial is a number of free days set on a plan price (`trialDays`). An Offer holds discounts only: it changes the plan-base amount for one or more billing cycles, and any discount starts with the first invoice after the trial. Introductory placement attaches an Offer to a price so eligible new customers get it automatically.
 
 ## Free Trials
 
-A trial gives the customer full plan access for a fixed number of days with no charge. The customer provides a payment method upfront (via setup checkout) but is not billed until the trial ends.
+A trial gives the customer full plan access for a fixed number of days with no charge. By default the customer provides a payment method upfront (via setup checkout) and is not billed until the trial ends. A price can also start its trial with no payment method at all (see [Trials Without a Payment Method](#trials-without-a-payment-method)).
 
 ### How Trials Work
 
@@ -13,15 +13,51 @@ Customer subscribes to plan with trial
   → Status: pending_payment
   → Customer completes setup checkout (payment method, no charge)
   → Status: trialing (trialEndsAt set, normalized to midnight UTC)
-  → Full access, no charge, usage accumulates
-  → Trial expires (billing cron detects trialEndsAt <= now)
+  → Full access within included amounts, no charge, usage accumulates
+  → Trial expires (Commet's billing run detects trialEndsAt <= now)
   → First invoice generated at the price of the subscription's plan version
   → Status: active
 ```
 
 ### Trial Configuration
 
-Create an Offer with a first `free_trial` phase. Attach a compatible Offer to one base plan price for automatic introductory selection, or pass it directly with `offerId`. The `trialDays` and `customTrialDays` request fields remain compatibility shortcuts; accepted terms are still recorded as an Offer Application.
+Trial days belong to the plan price. Offers cannot hold a trial: creating an Offer with a `free_trial` phase is rejected with `400`.
+
+```typescript
+await commet.plans.updatePrice({
+  id: "pln_xxx",
+  priceId: "pp_xxx",
+  trialDays: 14,                     // 0 removes the trial
+  trialRequiresPaymentMethod: true,  // default; false starts the trial without checkout
+});
+```
+
+Changing `trialDays` publishes a new plan version and affects only new subscriptions. Override the price's trial per subscription with `customTrialDays` (replaces the days) or `skipTrial: true`. Both combine with `offerId`; the Offer's discount starts after the trial.
+
+A customer gets one trial per plan. `prepaidPeriods` above 1 and `cancelAtPeriodEnd: true` skip the price's trial (with `customTrialDays` above 0 they return `400`).
+
+### Trials Without a Payment Method
+
+Set `trialRequiresPaymentMethod: false` on the price (it requires `trialDays`). The subscription then starts `trialing` at once, with no checkout and no charge:
+
+```typescript
+const sub = await commet.subscriptions.create({
+  customerId: "user_123",
+  planCode: "pro",
+});
+// sub.status === "trialing"
+// sub.checkoutUrl === null       -> do not redirect; grant access now
+// sub.hasPaymentMethod === false
+```
+
+A `null` `checkoutUrl` therefore means either a free plan (`active`) or a card-less trial (`trialing`). Check `status` before deciding what to show.
+
+- Such a subscription cannot be created with `offerId`, `promoCode`, `cardPromotionId`, `provider` or `paymentMethodTypes` (`400`).
+- The customer adds a card from the Customer Portal or through a link from `subscriptions.updatePaymentMethod`. With a card, the trial ends like any other.
+- During the trial, an immediate plan change returns `409 no_payment_method` with `details.checkoutUrl` where the customer pays the change. Scheduled changes still apply.
+- If the trial ends without a card, nothing is charged and no invoice is created. The subscription moves to the plan group's default plan (`subscription.plan_changed`) or, without one, is canceled with `cancelReason: "trial_ended_without_payment_method"`. `trial.expired` fires in both cases.
+
+A plan group can also give every new customer a signup trial: create the customer with `planGroupId` and it starts on the group's signup trial plan (a paid plan whose default price has a card-less trial), or on the default plan.
 
 ### Trial Conversion
 
@@ -45,13 +81,21 @@ const sub = await commet.subscriptions.create({
 ### During a Trial
 
 - Full feature access at the plan's limits
-- Usage accumulates (metered features track consumption)
+- Usage within included amounts works (metered features track consumption); overage is blocked until the subscription becomes active
 - No invoices or charges
 - Customer can cancel at any time; a scheduled cancellation ends at trial end without a charge
 
 ## Intro Offers
 
-An Introductory Offer is not a separate catalog type. It is an independent Offer attached to one base plan price through introductory placement. It may include an optional first free-trial phase and at most one finite discount phase. It activates automatically for eligible customers unless checkout receives an explicit `offerId`.
+An Introductory Offer is not a separate catalog type. It is an existing Offer attached to one base plan price through introductory placement. An Offer used as introductory contains exactly one finite `percentage` or `amount_off` phase; it cannot use `fixed_price` or an open-ended discount. It activates automatically for eligible customers unless checkout receives an explicit `offerId`.
+
+```typescript
+const offer = await commet.offers.create({
+  name: "Starter onboarding",
+  phases: [{ type: "percentage", durationCycles: 3, percentage: 3000 }], // 30% off for 3 cycles
+});
+// Then attach it to the price in the dashboard: open the price and choose "Add intro offer".
+```
 
 ### How Intro Offers Work
 
@@ -68,10 +112,11 @@ New customer subscribes
 
 | Type | How It Works | Example |
 |------|-------------|---------|
-| Percentage | Reduces invoice by X% | 50% off = $99 plan billed at $49.50 |
-| Fixed amount | Reduces invoice by $X | $30 off = $99 plan billed at $69 |
+| Percentage (`percentage`) | Reduces the plan base by X% | 50% off = $99 plan billed at $49.50 |
+| Fixed amount (`amount_off`) | Reduces the plan base by $X | $30 off = $99 plan billed at $69 |
+| Fixed price (`fixed_price`) | Charges a set price per cycle; `0` gives free cycles | 3 months at $0, then normal price. Promo codes and direct Offers only, not introductory |
 
-Percentage values use basis points (10000 = 100%). A 25% discount is stored as `2500`.
+Percentage values use basis points (10000 = 100%). A 25% discount is stored as `2500`. An Offer can chain several phases; only the last may be open-ended (`durationCycles: null`).
 
 ### Eligibility
 
@@ -86,16 +131,22 @@ Current eligibility excludes a customer who already has an `active`, `past_due`,
 
 ### Intro Offer + Plan Change
 
-When a customer changes plans, the prior Offer Application ends. The proration credit is based on what the customer actually paid, not the list price. An immediate plan change may apply a new direct `offerId`; otherwise the new plan starts at normal price. A scheduled plan change does not accept an Offer.
+A discount belongs to the subscription, not to the plan. When the customer changes to another paid plan or billing interval, the same Offer Application keeps going on the new plan for the cycles it still had left, and the charge for the change counts as the next discounted cycle. The proration credit is based on what the customer actually paid, not the list price.
 
 ```
-Customer on Starter $99/mo with 50% intro offer (paying $49.50)
+Customer on Starter $99/mo with 50% off for 3 cycles, paid cycle 1 ($49.50)
   Upgrades to Pro $199/mo on day 15 (15/30 days remaining)
 
   Credit: $49.50 x (15/30) = $24.75  (based on what was paid)
-  Charge: $199 (full price when no new offerId is supplied)
-  Billed: $174.25
+  Charge: $199 x 50% = $99.50        (cycle 2 of the discount)
+  Billed: $74.75
+  Next renewal: $99.50 (cycle 3), then $199
 ```
+
+The discount ends with the change only when:
+- the Offer is limited to plans (`planIds`) or a billing interval that leaves out the new plan or interval;
+- the change passes its own `offerId` or `promoCode`, which applies that Offer with its full duration instead (immediate changes only; scheduled changes accept neither);
+- the change moves to a free plan.
 
 ### Catalog Changes
 
@@ -103,10 +154,10 @@ Updating, deactivating, or archiving an Offer changes future selection only. Exi
 
 ## Trials + Intro Offers Together
 
-One Offer can contain the trial and introductory discount in order. The customer gets the free trial first, then pays the discounted price for N cycles, then transitions to normal pricing.
+The trial comes from the price and the discount from the Offer. The customer gets the free trial first, then pays the discounted price for N cycles, then transitions to normal pricing.
 
 ```
-Plan: Pro $99/mo, 14-day trial, 50% off for 3 months
+Plan: Pro $99/mo, price trialDays: 14, intro Offer: 50% off for 3 cycles
 
 Timeline:
   Day 0-14:   Trial (free, full access)
@@ -114,7 +165,7 @@ Timeline:
   Month 4+:   $99/mo (normal price)
 ```
 
-At checkout, Commet resolves one Offer source. Omitting `offerId` allows the price's automatic introductory placement when the customer is eligible. Passing a direct `offerId` overrides it. Promo Codes reference an independent Offer with one or more discount phases, optionally preceded by a free trial, but validation rejects the code with `intro_offer_active` while an eligible automatic Introductory Offer applies.
+At checkout, Commet resolves one Offer source. Omitting `offerId` allows the price's automatic introductory placement when the customer is eligible. Passing a direct `offerId` overrides it. Promo Codes reference an independent Offer with one or more discount phases (every phase but the last must be finite), but validation rejects the code with `intro_offer_active` while an eligible automatic Introductory Offer applies.
 
 ## Gotchas
 
@@ -137,11 +188,12 @@ const sub = await commet.subscriptions.create({
   successUrl: "https://app.example.com/welcome",
 });
 
-// If the selected Offer starts with free_trial, checkout saves the payment method
-// without charging it.
+// If the price has a trial that requires a payment method, checkout saves the
+// method without charging it. If the trial needs no payment method,
+// sub.checkoutUrl is null and sub.status is "trialing".
 // If the selected price has an automatic Intro Offer and the customer is
 // eligible, it applies when offerId is omitted.
-// sub.checkoutUrl -> redirect customer here
+// sub.checkoutUrl (when not null) -> redirect customer here
 ```
 
 ### Check subscription status during trial
