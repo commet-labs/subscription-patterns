@@ -169,6 +169,27 @@ await commet.usage.track({
 });
 ```
 
+### Activate or deactivate from your app
+
+```typescript
+const activation = await commet.subscriptions.activateAddon({
+  id: "sub_xxx",
+  addonId: "add_xxx",
+  successUrl: "https://app.example.com/billing", // optional
+});
+// Charges the prorated amount on the saved payment method; the add-on is
+// active once the payment is confirmed. With successUrl, a customer without a
+// saved method (or with a declined one) gets status "requires_checkout" and a
+// checkoutUrl to pay and save the method in one step.
+
+await commet.subscriptions.deactivateAddon({ id: "sub_xxx", addonId: "add_xxx" });
+// Turns it off immediately, no refund.
+
+const active = await commet.addons.listActive({ customerId: "user_123" });
+```
+
+Activation is rejected with `409` while the add-on is already active or an activation is still processing, with `addon_unavailable` when the subscription's plan version doesn't sell it, and while the subscription is `past_due` (pay through `details.recoveryUrl` first).
+
 ### Customer portal for self-service add-on management
 
 ```typescript

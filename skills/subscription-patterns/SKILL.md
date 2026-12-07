@@ -53,6 +53,24 @@ The persisted statuses are `draft`, `pending_payment`, `trialing`, `active`, `pa
 | Reactivate a canceled subscription | [cancellation-flows.md](references/cancellation-flows.md) |
 | Add purchasable add-ons | [addons-and-extras.md](references/addons-and-extras.md) |
 | Prorate mid-cycle add-on activation | [addons-and-extras.md](references/addons-and-extras.md) |
+| Preview a plan change's cost | [proration-logic.md](references/proration-logic.md) |
+| Offer a discount to keep a customer | [cancellation-flows.md](references/cancellation-flows.md) |
+
+## Commet Building Blocks
+
+Before building one of these yourself, use what Commet already has:
+
+| Need | Commet feature | SDK call | Docs |
+|------|----------------|----------|------|
+| Give a customer a higher tier for a while without changing the price | Plan grant | `customers.createPlanGrant({ id, subscriptionId, planId, duration, reason })` | [Plan grants](https://commet.co/docs/plan-grants) |
+| Goodwill credit that reduces future invoices | Customer credit | `customers.createCredit({ id, amount, currency })` | [Customer credits](https://commet.co/docs/customer-credits) |
+| Campaign or coupon code | Offer + promo code | `offers.create`, `promoCodes.create` | [Promo codes](https://commet.co/docs/promo-codes) |
+| Discount an existing subscriber | Direct Offer | `subscriptions.applyOffer({ id, offerId })` | [Offers](https://commet.co/docs/offers) |
+| Test a new price on some buyers | Plan experiment | `plans.createExperiment`, then sell `planCode: "pro:<experiment>"` | [Plan versions](https://commet.co/docs/plan-versions) |
+| Move existing customers to a new price | Plan move | `plans.createMove`, `subscriptions.changeVersion` | [Plan versions](https://commet.co/docs/plan-versions) |
+| Free fallback after a cancellation, failed payments or a card-less trial | Plan group default plan | `plans.create({ planGroupId, isFree: true, isDefault: true })` | [Plan groups](https://commet.co/docs/plan-groups) |
+| Charge several periods upfront | Pay in advance | `subscriptions.create({ prepaidPeriods })` | [Pay in advance](https://commet.co/docs/pay-in-advance) |
+| Simulate renewals, trials and dunning in sandbox | Test Clock | `testClock.advance`, `testClock.get` | [Testing](https://commet.co/docs/testing-sandbox) |
 
 ## Key Principle
 
