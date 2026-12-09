@@ -20,9 +20,12 @@ Customer requests cancellation
   → Status remains: active or trialing (with pending cancellation)
   → Customer retains full access until period ends
   → Period ends
-  → Status: canceled
-  → Access revoked
+  → Status: canceled, access revoked
+    (or, when the plan group has a default free plan, the subscription
+     moves to that plan instead: subscription.plan_changed with cancelReason)
 ```
+
+When the plan's group has a default free plan, `subscriptions.cancel` on a paid subscription does not end it. It moves the subscription to the default plan: immediately when `immediate: true`, otherwise at the end of the period or trial as a scheduled plan change that `uncancel` undoes. The move sends `subscription.plan_change_scheduled` and `subscription.plan_changed` (with `cancelReason`), never `subscription.canceled`. Canceling the default plan itself ends the subscription. Handle both events when you revoke or downgrade access.
 
 The customer can continue using all features until the billing period expires. No credit is issued because they are using what they paid for. A contiguous accepted free phase (a zero fixed price) extends the end date; later paid Offer phases do not.
 
@@ -46,8 +49,8 @@ await commet.subscriptions.cancel({
 
 ```
 Customer requests immediate cancellation
-  → Status: canceled (now)
-  → Access revoked immediately
+  → Status: canceled (now), or moved now to the plan group's default plan
+  → Paid access revoked immediately
   → No automatic refund or credit for unused time
 ```
 
@@ -90,10 +93,13 @@ A canceled paid subscription can be reactivated through the dedicated operation.
 ### Code Example
 
 ```typescript
-const sub = await commet.subscriptions.reactivate({
+const result = await commet.subscriptions.reactivate({
   id: "sub_xxx",
 });
-// sub.status === "active" after the reactivation charge succeeds
+// result: { subscriptionId, invoiceId, status, offerApplication? }
+// result.status === "succeeded": charged and reactivated
+// result.status === "processing": the payment method confirms later; wait for subscription.reactivated
+// A declined charge throws an error whose details carry a recoveryUrl for the customer
 ```
 
 ## Pause Instead of Cancel

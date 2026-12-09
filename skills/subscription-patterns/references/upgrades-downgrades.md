@@ -67,9 +67,10 @@ A downgrade means the customer moves to a lower-ordered plan in the same group, 
 
 ### Downgrade with Seats Exceeding New Limit
 
-If the customer has 8 seats and downgrades to a plan that includes 5 seats, the change is allowed with a clear warning. The customer sees: "You have 8 active seats. New plan includes 5. Extra seats cost $25/each."
+If the customer has 8 seats and downgrades to a plan that includes 5, the result depends on the target plan's seat feature:
 
-The system does not force seat removal. Extra seats become paid seats on the new plan.
+- **Overage enabled:** the change goes through and the 3 extra seats are billed on the new plan. Show: "You have 8 active seats. New plan includes 5. Extra seats cost $25/each."
+- **Overage disabled:** an immediate change is rejected with `seat_limit_exceeded`. A scheduled downgrade returns `seatLimitWarning` (feature, current seats, included, effective date) and is **canceled at renewal** if seats still exceed the limit. Show the warning and ask the customer to remove seats before the renewal.
 
 ### Downgrade with Usage Exceeding New Limit
 
