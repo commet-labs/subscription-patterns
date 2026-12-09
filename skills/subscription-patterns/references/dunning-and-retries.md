@@ -4,16 +4,30 @@ How to handle failed payments, retry logic, and involuntary churn prevention. Du
 
 ## Payment Failure Flow
 
-When a payment fails, the subscription enters a grace period before cancellation:
+When a payment fails, the subscription enters a grace period before it ends:
 
 ```
 Invoice generated → Payment attempt fails
   → Status: past_due
   → Grace period begins (access maintained)
-  → Automatic retries on days 1, 3, 5, and 7
+  → Automatic retries on the organization's retry calendar (default: days 1, 3, 5, and 7)
   → All retries exhausted and still unpaid
-  → Status: canceled
+  → Moves to the plan group's default plan, if there is one (subscription.plan_changed)
+  → Otherwise status: canceled (cancelReason: "dunning_exhausted")
 ```
+
+### Retry Window
+
+The retry window is set per organization in **Settings → Revenue recovery**. Each window has a fixed calendar counted from the original failure:
+
+| Window | Retries | Days after the failure |
+|--------|---------|------------------------|
+| 7 days (default) | 4 | 1, 3, 5, 7 |
+| 14 days | 6 | 1, 3, 5, 7, 10, 13 |
+| 21 days | 8 | 1, 3, 5, 9, 11, 13, 15, 20 |
+| 30 days | 8 | 1, 3, 5, 9, 14, 19, 24, 29 |
+
+A subscription never retries for longer than its billing period: weekly subscriptions always use 7 days and monthly ones at most 21. A subscription keeps the window it had when its payment failed, even if the setting changes later. Each retry tries the default saved method first, then the other saved methods on the same connection.
 
 ### State Transitions
 
@@ -23,13 +37,13 @@ Invoice generated → Payment attempt fails
 | Resume charge after a period-end pause fails | Stays `paused` while retries run | None until paid |
 | During grace period | `past_due` | Maintained |
 | Retry succeeds | `past_due` -> `active` | Maintained (never interrupted) |
-| All retries fail | `past_due` -> `canceled` | Revoked |
+| All retries fail | `past_due` -> `canceled`, or moved to the group's default plan | Revoked (or the default plan's access) |
 
 ## Grace Period
 
-During `past_due`, the customer retains full access to their subscription. This is intentional — cutting access immediately on a transient payment failure (expired card, temporary bank hold) creates a terrible experience and increases churn unnecessarily.
+During `past_due`, the customer retains access to their subscription: usage and seats keep working. New purchases do not: plan changes, add-ons, credit packs and balance top-ups are rejected until the outstanding invoice is paid, and the API error's `details.recoveryUrl` is the link where the customer pays it (the same link `payment.failed` carries as `recoveryUrl`). Keeping access is intentional — cutting access immediately on a transient payment failure (expired card, temporary bank hold) creates a terrible experience and increases churn unnecessarily.
 
-The original renewal decline is day 0. Automatic retries are anchored to that instant on days 1, 3, 5, and 7. If a retry succeeds, the subscription returns to `active` without creating a new subscription. The fourth declined retry exhausts dunning and cancels the subscription.
+The original renewal decline is day 0. Automatic retries are anchored to that instant on the window's calendar (days 1, 3, 5, and 7 by default). If a retry succeeds, the subscription returns to `active` without creating a new subscription. The last declined retry exhausts dunning: the invoice becomes `uncollectible`, `payment.retry_failed` fires, and the subscription moves to the plan group's default plan or, without one, is canceled with `cancelReason: "dunning_exhausted"`.
 
 ### Pending Plan Version Moves
 
@@ -58,13 +72,18 @@ Dunning addresses involuntary churn. The customer didn't choose to leave — the
 
 ## Customer Notification Patterns
 
-Failed payments need proactive communication. Common notification sequence:
+Failed payments need proactive communication. **Commet already emails your customers** when a payment fails, when it is recovered, and when the subscription is canceled or its plan changes, unless customer emails are turned off in the organization settings (Customer communication). Pick one:
+
+- Keep Commet's emails and use webhooks only for in-app messaging (banners, notifications).
+- Turn off customer emails and send your own sequence from the webhooks below.
+
+Don't do both, or customers get every message twice. A typical sequence if you send your own:
 
 ```
 Payment fails:
   1. Immediate: "Your payment failed. Please update your payment method."
   2. Before final retry: "Action needed — update payment to keep your subscription."
-  3. After cancellation: "Your subscription was canceled due to payment failure."
+  3. After dunning is exhausted: "Your subscription was canceled due to payment failure."
 ```
 
 ### Implementation with Webhooks
@@ -87,15 +106,25 @@ if (!payload) {
 }
 
 switch (payload.event) {
-  case "subscription.past_due":
-    // Payment failed — notify customer to update payment method
-    await sendPaymentFailedEmail(payload.data.customerId);
+  case "payment.failed":
+    // A recurring charge failed. recoveryUrl is a ready-to-use pay link
+    // (no createRecoveryLink call needed). Only send this if Commet's
+    // customer emails are turned off; otherwise show an in-app banner.
+    await sendPaymentFailedEmail(payload.data.customerId, payload.data.recoveryUrl);
     break;
 
   case "subscription.canceled":
-    // Could be voluntary or involuntary
-    // Check if previous status was past_due for involuntary
-    await sendCancellationEmail(payload.data.customerId);
+    if (payload.data.cancelReason === "dunning_exhausted") {
+      // Involuntary churn: every retry failed
+      await sendCancellationEmail(payload.data.customerId);
+    }
+    break;
+
+  case "subscription.plan_changed":
+    if (payload.data.cancelReason) {
+      // A cancellation or exhausted dunning moved them to the default plan
+      await downgradeToFreeAccess(payload.data.customerId);
+    }
     break;
 }
 ```
@@ -166,4 +195,4 @@ Before the first successful payment, reopening checkout may resolve presentment 
 
 **Cancellation does not erase the stored balance row.** Access still follows subscription state. Reactivation charges first and reuses the existing relationship; it does not automatically reinitialize an already initialized balance.
 
-**Retries use an anchored schedule.** The current automatic retry days are 1, 3, 5, and 7 after the original decline. Manual and scheduled retries share the same claim protocol, so do not build a second retry scheduler around them.
+**Retries use an anchored schedule.** The automatic retry days come from the organization's retry window (1, 3, 5, and 7 after the original decline by default; up to 30 days). Manual and scheduled retries share the same claim protocol, so do not build a second retry scheduler around them.

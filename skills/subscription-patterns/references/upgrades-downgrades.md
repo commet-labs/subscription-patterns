@@ -78,7 +78,7 @@ Similarly, if current usage exceeds the new plan's included amount, the change i
 
 ## Billing Interval Changes
 
-Changing the billing interval uses a fixed order: weekly, monthly, quarterly, yearly.
+Changing the billing interval uses a fixed order: weekly, monthly, quarterly, semiannual, yearly.
 
 | Change | When Applied | Reasoning |
 |--------|-------------|-----------|
@@ -129,7 +129,8 @@ const sub = await commet.subscriptions.getActive({ customerId: "user_123" });
 ```typescript
 const { data: plans } = await commet.plans.list();
 
-// Filter to same plan group, show price comparison
+// Filter to the same plan group and order by sortOrder (not price):
+// plans[].planGroupId, plans[].sortOrder
 // plans[].prices -> billing interval options
 // plans[].features -> feature comparison
 ```
@@ -142,3 +143,22 @@ const portal = await commet.portal.getUrl({ customerId: "user_123" });
 ```
 
 The customer portal handles plan changes, proration preview, and payment automatically. Customers see a comparison of their current plan vs available plans, with prorated amounts calculated before they confirm.
+
+### Preview and apply a change from your own UI
+
+```typescript
+const preview = await commet.subscriptions.previewChange({ id: sub.id, planCode: "pro" });
+// preview.estimatedTotal, preview.isUpgrade, preview.effectiveDate
+
+const change = await commet.subscriptions.changePlan({ id: sub.id, planCode: "pro" });
+// change.outcome: "completed" (applied now), "scheduled" (at period end; check
+// change.seatLimitWarning), "requires_checkout" (customer must pay at
+// change.checkoutUrl; send successUrl) or "processing" (payment confirms later)
+```
+
+### Undo a scheduled downgrade
+
+```typescript
+await commet.subscriptions.revokeScheduledPlanChange({ id: sub.id });
+// The subscription stays on its current plan and interval
+```

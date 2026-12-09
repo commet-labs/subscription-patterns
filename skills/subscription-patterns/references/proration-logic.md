@@ -174,7 +174,21 @@ Decide what happens to existing customers every time you change a price: keep th
 const sub = await commet.subscriptions.getActive({ customerId: "user_123" });
 
 const { start, end, daysRemaining } = sub.currentPeriod;
-// Use daysRemaining to estimate proration before showing upgrade UI
+```
+
+### Preview a change in your own UI
+
+Don't compute proration from `daysRemaining` yourself. Ask Commet for the exact numbers it will apply:
+
+```typescript
+const preview = await commet.subscriptions.previewChange({
+  id: sub.id,
+  planCode: "pro",          // or planId; optional billingInterval, offerId or promoCode
+});
+// preview.currentPlanCredit, preview.newPlanCharge, preview.estimatedTotal (minor units)
+// preview.isUpgrade (false = scheduled for preview.effectiveDate)
+// preview.offerApplication -> the discount the change will charge, if any
+// preview.deactivatedAddons -> add-ons the destination version doesn't sell
 ```
 
 ### Present upgrade cost preview via customer portal

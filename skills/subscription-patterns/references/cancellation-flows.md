@@ -139,14 +139,30 @@ Customer wants to cancel Pro $99/mo
 ```
 
 ```typescript
-// Check available plans for downgrade suggestion
+// Downgrade targets are the lower plans of the same plan group (by sortOrder, not price)
+const sub = await commet.subscriptions.getActive({ customerId: "user_123" });
 const { data: plans } = await commet.plans.list();
-const cheaperPlans = plans.filter(
-  (plan) => plan.prices[0].price < currentPlanPrice
+const current = plans.find((plan) => plan.id === sub!.plan.id)!;
+const lowerPlans = plans.filter(
+  (plan) =>
+    plan.planGroupId === current.planGroupId &&
+    plan.sortOrder < current.sortOrder,
 );
+
+// If accepted: schedules the downgrade for the end of the period
+await commet.subscriptions.changePlan({ id: sub!.id, newPlanId: lowerPlans[0].id });
 ```
 
-### 2. Portal Self-Service
+### 2. Discount Save Offer
+
+```typescript
+await commet.subscriptions.applyOffer({ id: "sub_xxx", offerId: "ofr_save50" });
+// The discount starts at the next billing cycle. Rejected while another applied
+// Offer still has active or upcoming discount phases; the Offer's plan or
+// interval limits apply.
+```
+
+### 3. Portal Self-Service
 
 Let customers manage their own cancellation through the portal, which can present plan alternatives:
 
