@@ -59,7 +59,7 @@ A `past_due` subscription keeps its plan version while Commet collects the overd
 | Usage counters | Continue tracking | Stopped |
 | Feature access | Full access | Revoked |
 
-Purchased credits survive cancellation. They are never forfeited because the customer paid for them separately from the plan.
+Purchased credits survive cancellation. Cancelling never forfeits them because the customer paid for them separately from the plan; they expire only when the plan sets a purchase expiry.
 
 ## Involuntary vs Voluntary Churn
 
