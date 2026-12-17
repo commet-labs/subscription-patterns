@@ -59,6 +59,21 @@ A `null` `checkoutUrl` therefore means either a free plan (`active`) or a card-l
 
 A plan group can also give every new customer a signup trial: create the customer with `planGroupId` and it starts on the group's signup trial plan (a paid plan whose default price has a card-less trial), or on the default plan.
 
+### Extending a Trial
+
+Move the end of a running trial to a later date with `subscriptions.extendTrial` or **Extend trial** in the dashboard. Nothing is charged until the new date: the first charge, or the move to the default plan without a card, happens at the new `trialEndsAt`.
+
+```typescript
+await commet.subscriptions.extendTrial({
+  id: "sub_xxx",
+  trialEndsAt: "2027-02-01T00:00:00.000Z", // later than the current end, at most 730 days from now
+});
+```
+
+- Allowances keep refilling every month of the trial (every week on weekly plans) until it ends, and an applied Offer still starts when the trial ends.
+- It is refused with `409` while a cancellation, pause or plan change is pending, or a plan-change payment is processing.
+- `trial.extended` fires; `trial.will_end` can fire again when the end moves to another UTC day.
+
 ### Trial Conversion
 
 When the trial ends, the system charges the price of the plan version the subscription is on. A plan price change during the trial publishes a new version and does not reach existing trials unless the founder moves them.
