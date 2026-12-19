@@ -36,6 +36,8 @@ Changing `trialDays` publishes a new plan version and affects only new subscript
 
 A customer gets one trial per plan. `prepaidPeriods` above 1 and `cancelAtPeriodEnd: true` skip the price's trial (with `customTrialDays` above 0 they return `400`).
 
+`subscriptions.changePlan` also takes `customTrialDays` on a change from a free plan to a paid plan, even when the customer had that plan before; `0` starts no trial. When the price's trial needs no payment method, the trial starts at once. Otherwise the response's `checkoutUrl` saves a card with nothing charged: the customer stays on the free plan until then, and the trial starts when the card is saved. An `offerId` or `promoCode` starts at the first charge after the trial; on a price whose trial needs no payment method, combining them returns `400`. Any other change with `customTrialDays` returns `400`.
+
 ### Trials Without a Payment Method
 
 Set `trialRequiresPaymentMethod: false` on the price (it requires `trialDays`). The subscription then starts `trialing` at once, with no checkout and no charge:
