@@ -103,7 +103,7 @@ Total: $99 - $14.50 + $100 = $184.50
 
 ## Downgrade Proration
 
-No proration on downgrade. The customer keeps their current plan until the period ends, then switches to the new plan at the new price. They already paid for the current period and should enjoy it fully.
+No proration on downgrade. The customer keeps their current plan until the period ends, then switches to the new plan at the new price. They already paid for the current period and should enjoy it fully. A downgrade sent with `effective: "now"` is prorated like an upgrade, and any credit left over stays as customer credit.
 
 ## New Plan Always Charges Full Price
 
