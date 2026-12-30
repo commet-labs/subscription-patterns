@@ -167,7 +167,7 @@ The discount ends with the change only when:
 
 ### Catalog Changes
 
-Updating, deactivating, or archiving an Offer changes future selection only. Existing subscriptions keep the accepted phases stored in their Offer Application. The plan price is separate from the Offer terms: renewals read the selected price in the subscription's plan version.
+An Offer's phases, prices, and durations can change until a checkout or subscription first uses it, before any payment. After that they stay locked, and changing them returns `409 offer_terms_locked`: create another Offer for different terms. Deactivating or archiving an Offer changes future selection only. Existing subscriptions keep the accepted phases stored in their Offer Application. The plan price is separate from the Offer terms: renewals read the selected price in the subscription's plan version.
 
 ## Trials + Intro Offers Together
 

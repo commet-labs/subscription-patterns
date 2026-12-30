@@ -14,6 +14,8 @@ How Commet handles plan changes within a subscription. Scheduling is explicit; i
 
 Price alone does not classify a change. Configure plan-group ordering intentionally.
 
+This is the default. An API request between paid plans can choose for itself with `effective`: see [Choose when a change applies](#choose-when-a-change-applies).
+
 ## Upgrades
 
 An upgrade means the customer moves to a higher-ordered plan in the same group or to a longer billing interval. It takes effect immediately with proration.
@@ -70,7 +72,7 @@ A downgrade means the customer moves to a lower-ordered plan in the same group, 
 If the customer has 8 seats and downgrades to a plan that includes 5, the result depends on the target plan's seat feature:
 
 - **Overage enabled:** the change goes through and the 3 extra seats are billed on the new plan. Show: "You have 8 active seats. New plan includes 5. Extra seats cost $25/each."
-- **Overage disabled:** an immediate change is rejected with `seat_limit_exceeded`. A scheduled downgrade returns `seatLimitWarning` (feature, current seats, included, effective date) and is **canceled at renewal** if seats still exceed the limit. Show the warning and ask the customer to remove seats before the renewal.
+- **Overage disabled:** an immediate change is rejected with `seat_limit_exceeded`. A scheduled downgrade returns `seatLimitWarning` (feature, current seats, included, effective date) and is **canceled at renewal** if seats still exceed the limit; one that sends `effective` is rejected at once instead. Show the warning and ask the customer to remove seats before the renewal.
 
 ### Downgrade with Usage Exceeding New Limit
 
@@ -89,9 +91,20 @@ Interval direction is evaluated before plan-group order. A move to a longer inte
 
 After an interval change, a plan version move scheduled at renewal applies at the next renewal that actually happens, and `scheduledVersionChange.effectiveAt` shows that date.
 
+## Choose When a Change Applies
+
+`changePlan` and `previewChange` accept `effective` on a change between paid plans:
+
+| `effective` | When Applied | What the customer pays |
+|--------|-------------|-----|
+| `now` | **Immediately** | The new plan's full price and extra seats, plus the old plan's extra usage so far, minus the credit for unused days. Any credit left over stays as customer credit |
+| `period_end` | **At end of period** | Nothing now. At renewal, the new plan's full price plus the extra usage of the period that ends, at the old plan's terms |
+
+With `effective`, the new plan can be any paid plan of the organization, inside or outside the subscription's plan group. A change from a free plan accepts only `now`, and a change to a free plan only `period_end`.
+
 ## Plan Groups
 
-Plan changes only happen within the same **plan group**. A plan group defines which plans are upgrade/downgrade paths of each other (e.g., Starter, Pro, Enterprise). You cannot change from a plan in one group to a plan in another group — that requires canceling and creating a new subscription.
+A plan group defines which plans are upgrade/downgrade paths of each other (e.g., Starter, Pro, Enterprise). The customer portal and the dashboard only change plans within the same **plan group**, and so does the API unless the request sends `effective`.
 
 A change to another plan, now or at renewal (including a scheduled downgrade or a cancellation into the plan group's default plan), lands on that plan's current version. The subscription's currency never changes, so the target plan must sell that currency in the customer's country; otherwise the change is refused and the portal does not offer that plan.
 
@@ -154,6 +167,15 @@ const change = await commet.subscriptions.changePlan({ id: sub.id, planCode: "pr
 // change.outcome: "completed" (applied now), "scheduled" (at period end; check
 // change.seatLimitWarning), "requires_checkout" (customer must pay at
 // change.checkoutUrl; send successUrl) or "processing" (payment confirms later)
+```
+
+### Move a customer to a plan of another group
+
+```typescript
+const quote = await commet.subscriptions.previewChange({ id: sub.id, planCode: "scale", effective: "now" });
+// quote.estimatedTotal includes quote.currentPlanOverage and quote.newPlanExtraSeats
+
+await commet.subscriptions.changePlan({ id: sub.id, planCode: "scale", effective: "now" });
 ```
 
 ### Undo a scheduled downgrade
